@@ -15,12 +15,16 @@ os.environ['MPLBACKEND'] = 'Agg'
 import matplotlib
 matplotlib.use('Agg', force=True)  # Forzar backend sin GUI
 import matplotlib.pyplot as plt
+# Importar configuración de base de datos
+from .database import ActivityDB, get_db, init_database, test_connection
+
 
 # Configuraciones adicionales para producción
 plt.ioff()  # Modo no interactivo
 
-# Modelo de datos para una actividad
+# Modelo de datos para una actividad (compatible con Reflex)
 class Activity(rx.Base):
+    id: int = 0
     fecha: str
     hora: str
     hora_fin: str
@@ -35,6 +39,60 @@ class State(rx.State):
     # --- Variables de Estado ---
     activities: list[Activity] = []
     gantt_data: list[dict] = []
+    db_connected: bool = False
+    
+    def __init__(self):
+        """Inicializar estado y cargar actividades de la base de datos."""
+        super().__init__()
+        self.init_db_connection()
+        self.load_activities_from_db()
+    
+    def init_db_connection(self):
+        """Inicializar conexión y tablas de base de datos."""
+        try:
+            if test_connection():
+                init_database()
+                self.db_connected = True
+                print("✅ Base de datos PostgreSQL conectada")
+            else:
+                self.db_connected = False
+                print("❌ No se pudo conectar a PostgreSQL")
+        except Exception as e:
+            print(f"❌ Error inicializando DB: {e}")
+            self.db_connected = False
+    
+    def load_activities_from_db(self):
+        """Cargar todas las actividades desde la base de datos."""
+        if not self.db_connected:
+            print("⚠️  DB no conectada, usando memoria local")
+            return
+            
+        try:
+            db = get_db()
+            db_activities = db.query(ActivityDB).order_by(ActivityDB.fecha.desc(), ActivityDB.hora.desc()).all()
+            
+            # Convertir de SQLAlchemy a Reflex Activity
+            self.activities = []
+            for db_activity in db_activities:
+                activity = Activity(
+                    id=db_activity.id,
+                    fecha=db_activity.fecha,
+                    hora=db_activity.hora,
+                    hora_fin=db_activity.hora_fin,
+                    planificadas=db_activity.planificadas,
+                    realizadas=db_activity.realizadas or "",
+                    resultados=db_activity.resultados or "",
+                    observaciones=db_activity.observaciones or ""
+                )
+                self.activities.append(activity)
+            
+            db.close()
+            self._update_gantt_data()
+            print(f"✅ Cargadas {len(self.activities)} actividades desde PostgreSQL")
+            
+        except Exception as e:
+            print(f"❌ Error cargando actividades: {e}")
+            self.activities = []
 
     @rx.var
     def get_today_date(self) -> str:
@@ -151,23 +209,84 @@ class State(rx.State):
         return fig
 
     def add_activity(self, form_data: dict):
-        """Agrega una nueva actividad y actualiza el gráfico."""
-        new_activity = Activity(
-            fecha=form_data.get("fecha") or datetime.date.today().isoformat(),
-            hora=form_data.get("hora", ""),
-            hora_fin=form_data.get("hora_fin", ""),
-            planificadas=form_data.get("planificadas", ""),
-            realizadas=form_data.get("realizadas", "N/A"),
-            resultados=form_data.get("resultados", ""),
-            observaciones=form_data.get("observaciones", "")
-        )
-        self.activities.append(new_activity)
-        self._update_gantt_data()
+        """Agrega una nueva actividad a la base de datos y actualiza el gráfico."""
+        try:
+            # Crear nueva actividad en la base de datos
+            new_activity_data = {
+                "fecha": form_data.get("fecha") or datetime.date.today().isoformat(),
+                "hora": form_data.get("hora", ""),
+                "hora_fin": form_data.get("hora_fin", ""),
+                "planificadas": form_data.get("planificadas", ""),
+                "realizadas": form_data.get("realizadas", "") or "N/A",
+                "resultados": form_data.get("resultados", ""),
+                "observaciones": form_data.get("observaciones", "")
+            }
+            
+            if self.db_connected:
+                # Guardar en base de datos
+                db = get_db()
+                db_activity = ActivityDB(**new_activity_data)
+                db.add(db_activity)
+                db.commit()
+                
+                # Obtener el ID generado
+                db.refresh(db_activity)
+                new_activity_data["id"] = db_activity.id
+                db.close()
+                
+                print(f"✅ Actividad guardada en PostgreSQL con ID: {db_activity.id}")
+            else:
+                # Fallback: usar memoria local
+                new_activity_data["id"] = len(self.activities) + 1
+                print("⚠️  Guardando en memoria local (DB no disponible)")
+            
+            # Agregar a la lista local para la UI
+            new_activity = Activity(**new_activity_data)
+            self.activities.append(new_activity)
+            self._update_gantt_data()
+            
+        except Exception as e:
+            print(f"❌ Error agregando actividad: {e}")
+            # En caso de error, al menos agregarlo localmente
+            new_activity = Activity(
+                id=len(self.activities) + 1,
+                fecha=form_data.get("fecha") or datetime.date.today().isoformat(),
+                hora=form_data.get("hora", ""),
+                hora_fin=form_data.get("hora_fin", ""),
+                planificadas=form_data.get("planificadas", ""),
+                realizadas=form_data.get("realizadas", "") or "N/A",
+                resultados=form_data.get("resultados", ""),
+                observaciones=form_data.get("observaciones", "")
+            )
+            self.activities.append(new_activity)
+            self._update_gantt_data()
 
     def delete_activity(self, activity: Activity):
-        """Elimina una actividad y actualiza el gráfico."""
-        self.activities.remove(activity)
-        self._update_gantt_data()
+        """Elimina una actividad de la base de datos y actualiza el gráfico."""
+        try:
+            if self.db_connected and activity.id > 0:
+                # Eliminar de la base de datos
+                db = get_db()
+                db_activity = db.query(ActivityDB).filter(ActivityDB.id == activity.id).first()
+                if db_activity:
+                    db.delete(db_activity)
+                    db.commit()
+                    print(f"✅ Actividad {activity.id} eliminada de PostgreSQL")
+                db.close()
+            else:
+                print("⚠️  Eliminando solo de memoria local (DB no disponible)")
+            
+            # Eliminar de la lista local
+            if activity in self.activities:
+                self.activities.remove(activity)
+                self._update_gantt_data()
+                
+        except Exception as e:
+            print(f"❌ Error eliminando actividad: {e}")
+            # Fallback: eliminar solo localmente
+            if activity in self.activities:
+                self.activities.remove(activity)
+                self._update_gantt_data()
 
     def export_to_pdf(self):
         """Genera y descarga un PDF completo con tabla y gráfico Gantt usando ReportLab y matplotlib."""

@@ -1,2 +1,5 @@
 
 reflex==0.8.8
+sqlalchemy
+psycopg2-binary
+python-dotenv

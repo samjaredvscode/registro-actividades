@@ -4,3 +4,26 @@ assets/external/
 .states
 __pycache__/
 *.py[cod]
+
+# Environment variables
+.env
+
+
+# Virtual environments
+.venv/
+env/
+venv/
+ENV/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log

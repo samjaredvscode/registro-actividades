@@ -4,7 +4,9 @@
       "Bash(python:*)",
       "Bash(reflex run:*)",
       "Bash(pip install:*)",
-      "Bash(reflex compile:*)"
+      "Bash(reflex compile:*)",
+      "Bash(pip show:*)",
+      "Bash(git checkout:*)"
     ],
     "deny": [],
     "ask": []

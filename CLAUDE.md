@@ -18,7 +18,7 @@ The application follows Reflex's reactive architecture:
 - **State Management**: Single `State` class in `cronograma_actividades/cronograma_actividades.py` manages all application data
 - **Data Model**: `Activity` class defines the structure for activity records (fecha, hora, hora_fin, planificadas, realizadas, resultados, observaciones)
 - **UI Components**: Single-page interface using Reflex components (forms, tables, cards)
-- **No Database**: Activities are stored in memory in the `State.activities` list
+- **Database Integration**: PostgreSQL database for persistent storage with fallback to memory
 
 ## Development Commands
 
@@ -32,6 +32,11 @@ python -m venv .venv
 
 # Install dependencies
 pip install -r requirements.txt
+
+# Configure PostgreSQL (optional - works without DB)
+# Edit .env file with your PostgreSQL credentials
+# Run database initialization
+python init_db.py
 ```
 
 ### Running the Application
@@ -49,9 +54,14 @@ reflex init
 ### Project Structure
 - `cronograma_actividades/` - Main application module
   - `cronograma_actividades.py` - Main application file with State, Activity model, and UI
+  - `database.py` - PostgreSQL database configuration and models
   - `__init__.py` - Package initialization
 - `rxconfig.py` - Reflex configuration with TailwindV4 and Sitemap plugins
-- `requirements.txt` - Python dependencies (reflex==0.8.8)
+- `requirements.txt` - Python dependencies (reflex, sqlalchemy, psycopg2-binary, etc.)
+- `.env` - PostgreSQL credentials and configuration (not in git)
+- `.env.example` - Template for environment variables
+- `init_db.py` - Database initialization script
+- `README_DB.md` - Database setup documentation
 - `assets/` - Static assets (favicon)
 - `.venv/` - Virtual environment
 - `.web/` - Generated web assets (created by Reflex)
@@ -63,10 +73,39 @@ reflex init
 - **Form Handling**: Uses Reflex's form system with `on_submit=State.add_activity`
 - **Data Processing**: `_update_gantt_data()` method processes activities for chart visualization
 - **Styling**: Uses TailwindV4 plugin for CSS styling
-- **Export Feature**: PDF export functionality via JavaScript `exportToPDF()` function
+- **Export Feature**: PDF export functionality using ReportLab with matplotlib charts
+- **PostgreSQL Integration**: Full CRUD operations with automatic fallback to memory storage
 
-## Known Issues
+## Database Features (Added September 2025)
 
-- Gantt chart component is temporarily disabled due to library errors
-- No persistent data storage - activities reset on app restart
-- Delete button in table requires lambda function workaround for proper event binding
+- **PostgreSQL Backend**: Complete integration with PostgreSQL for persistent data storage
+- **Dual Mode Operation**: Works with or without database connection
+- **Automatic Migration**: Database tables created automatically via SQLAlchemy
+- **Environment Configuration**: Credentials managed via `.env` files
+- **Data Models**: 
+  - `ActivityDB` (SQLAlchemy model) for database operations
+  - `Activity` (Reflex model) for UI compatibility
+- **Connection Management**: Automatic connection testing and graceful fallbacks
+
+## PDF Export Improvements
+
+- **Professional Format**: Removed "Generated with Claude Code" footer for formal reports
+- **Complete Data**: All 7 columns included (Fecha, Hora Inicio, Hora Fin, Planificadas, Realizadas, Resultados, Observaciones)
+- **Auto-adjusting Columns**: Proportional column widths with text wrapping
+- **Production Ready**: Works in both development (`reflex run`) and production (`reflex run --env prod`) modes
+- **Enhanced Styling**: Better text formatting and cell padding
+
+## Technical Fixes Applied
+
+- **matplotlib Configuration**: Proper backend setup for production environments
+- **Dependency Management**: Resolved version conflicts between Reflex and Alembic
+- **Database Schema**: Optimized PostgreSQL table structure with indexes
+- **Error Handling**: Comprehensive try-catch blocks for database operations
+
+## Known Issues (Resolved)
+
+- ✅ **Data Persistence**: Fixed - Now uses PostgreSQL with memory fallback
+- ✅ **PDF Generation in Production**: Fixed - Proper matplotlib backend configuration
+- ✅ **PDF Column Issues**: Fixed - All columns visible with proper text wrapping
+- ✅ **Dependency Conflicts**: Fixed - Compatible package versions
+- ⚠️ **Gantt Chart**: Still disabled due to library compatibility issues (chart available in PDF export)
